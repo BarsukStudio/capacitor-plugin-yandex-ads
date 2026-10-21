@@ -99,10 +99,12 @@ class YandexAdsPlugin : Plugin() {
         bannerAdUnitId = adUnitId
         bannerLoadCall = call
         val bannerSize = BannerAdSize.sticky(context, context.resources.configuration.screenWidthDp)
-        val banner = BannerAdView(context).apply {
+        val banner = BannerAdView(context)
+        banner.apply {
             setAdSize(bannerSize)
             setBannerAdEventListener(object : BannerAdEventListener {
                 override fun onAdLoaded() {
+                    if (bannerAdView !== banner) return
                     val result = bannerResult(bannerAdUnitId, bannerSize)
                     notifyListeners("bannerLoaded", result)
                     bannerLoadCall?.resolve(result)
@@ -110,11 +112,12 @@ class YandexAdsPlugin : Plugin() {
                 }
 
                 override fun onAdFailedToLoad(error: AdRequestError) {
+                    if (bannerAdView !== banner) return
                     val event = errorEvent(bannerAdUnitId, error.code, error.description)
                     notifyListeners("bannerFailedToLoad", event)
                     bannerLoadCall?.reject(error.description, "BANNER_LOAD_FAILED")
                     bannerLoadCall = null
-                    destroyBannerAd()
+                    // Keep the view alive: the SDK owns banner refresh and recovery.
                 }
 
                 override fun onAdClicked() = notifyListeners("bannerClicked", adEvent(bannerAdUnitId))

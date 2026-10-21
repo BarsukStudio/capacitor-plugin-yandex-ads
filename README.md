@@ -1,8 +1,7 @@
 # capacitor-plugin-yandex-ads
 
-Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.2.0 on Android. On iOS it
-uses 8.2.1 through CocoaPods and 8.2.0 through Swift Package Manager, whose
-official repository does not yet publish an 8.2.1 tag.
+Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.5.0 on Android and 8.6.0
+on iOS through CocoaPods and Swift Package Manager.
 
 Supported in the first release:
 
@@ -13,6 +12,16 @@ Supported in the first release:
 - user consent, age restriction, and location-tracking privacy flags.
 
 The plugin intentionally contains no Cordova hooks, launcher activities, or `MainActivity` replacement.
+
+Banner load errors settle the pending bridge call but keep the native view alive.
+The Yandex SDK owns refresh and recovery; do not layer JavaScript retry timers
+on top. Explicit removal still detaches listeners and destroys the view. Stale
+callbacks from a removed/replaced view cannot settle the current banner request.
+Device acceptance must cover an initial failure, refresh failure and Remove Ads.
+
+On iOS, banner/interstitial/rewarded impression events include `impressionData`:
+the SDK's raw JSON string, or `null` when the SDK provides no revenue data.
+The bridge does not replace missing revenue with zero or emit a second impression event.
 
 ## Requirements
 

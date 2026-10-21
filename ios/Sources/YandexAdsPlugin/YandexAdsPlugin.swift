@@ -269,6 +269,16 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
         ["adUnitId": adUnitID]
     }
 
+    @MainActor private func impressionEvent(_ adUnitID: String, _ impressionData: ImpressionData?) -> [String: Any] {
+        var payload = adEvent(adUnitID)
+        if let impressionData = impressionData {
+            payload["impressionData"] = impressionData.rawData
+        } else {
+            payload["impressionData"] = NSNull()
+        }
+        return payload
+    }
+
     @MainActor private func errorEvent(_ adUnitID: String, _ error: Error) -> [String: Any] {
         let nsError = error as NSError
         return ["adUnitId": adUnitID, "code": nsError.code, "message": nsError.localizedDescription]
@@ -301,6 +311,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
 @MainActor extension YandexAdsPlugin: BannerAdViewDelegate {
     public func bannerAdViewDidLoad(_ bannerAdView: BannerAdView) {
+        guard self.bannerAdView === bannerAdView else { return }
         let size = bannerAdView.adContentSize()
         let result: [String: Any] = [
             "adUnitId": bannerAdUnitID,
@@ -313,18 +324,21 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     public func bannerAdViewDidFailLoading(_ bannerAdView: BannerAdView, error: Error) {
+        guard self.bannerAdView === bannerAdView else { return }
         notifyListeners("bannerFailedToLoad", data: errorEvent(bannerAdUnitID, error))
         bannerLoadCall?.reject((error as NSError).localizedDescription, "BANNER_LOAD_FAILED", error)
         bannerLoadCall = nil
-        destroyBannerAd()
+        // Keep the view alive: the SDK owns banner refresh and recovery.
     }
 
     public func bannerAdViewDidClick(_ bannerAdView: BannerAdView) {
+        guard self.bannerAdView === bannerAdView else { return }
         notifyListeners("bannerClicked", data: adEvent(bannerAdUnitID))
     }
 
     public func bannerAdView(_ bannerAdView: BannerAdView, didTrackImpression impressionData: ImpressionData?) {
-        notifyListeners("bannerImpression", data: adEvent(bannerAdUnitID))
+        guard self.bannerAdView === bannerAdView else { return }
+        notifyListeners("bannerImpression", data: impressionEvent(bannerAdUnitID, impressionData))
     }
 }
 
@@ -345,7 +359,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     public func interstitialAd(_ interstitialAd: InterstitialAd, didTrackImpression impressionData: ImpressionData?) {
-        notifyListeners("interstitialImpression", data: adEvent(interstitialAdUnitID))
+        notifyListeners("interstitialImpression", data: impressionEvent(interstitialAdUnitID, impressionData))
     }
 
     public func interstitialAd(_ interstitialAd: InterstitialAd, didFailToShow error: Error) {
@@ -374,7 +388,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     public func rewardedAd(_ rewardedAd: RewardedAd, didTrackImpression impressionData: ImpressionData?) {
-        notifyListeners("rewardedImpression", data: adEvent(rewardedAdUnitID))
+        notifyListeners("rewardedImpression", data: impressionEvent(rewardedAdUnitID, impressionData))
     }
 
     public func rewardedAd(_ rewardedAd: RewardedAd, didReward reward: Reward) {
