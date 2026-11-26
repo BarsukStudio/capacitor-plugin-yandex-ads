@@ -10,8 +10,8 @@ let package = Package(
             targets: ["YandexAdsPlugin"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.0.0"),
-        .package(url: "https://github.com/yandexmobile/yandex-ads-sdk-ios.git", exact: "8.6.0")
+        .package(url: "https://github.com/ionic-team/capacitor-swift-pm.git", from: "8.6.3"),
+        .package(url: "https://github.com/yandexmobile/yandex-ads-sdk-ios.git", exact: "8.7.1")
     ],
     targets: [
         .target(

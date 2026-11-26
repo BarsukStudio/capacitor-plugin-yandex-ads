@@ -1,6 +1,6 @@
 # capacitor-plugin-yandex-ads
 
-Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.5.0 on Android and 8.6.0
+Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.6.0 on Android and 8.7.1
 on iOS through CocoaPods and Swift Package Manager.
 
 Supported in the first release:

@@ -31,9 +31,9 @@ assert.equal(
 assert.equal(packageJson.scripts?.prepare, 'npm run build');
 assert.ok(packageJson.files?.includes('dist/'));
 
-assert.match(androidBuild, /com\.yandex\.android:mobileads:8\.5\.0/);
-assert.match(podspec, /s\.dependency 'YandexMobileAds', '8\.6\.0'/);
-assert.match(swiftPackage, /yandex-ads-sdk-ios\.git", exact: "8\.6\.0"/);
+assert.match(androidBuild, /com\.yandex\.android:mobileads:8\.6\.0/);
+assert.match(podspec, /s\.dependency 'YandexMobileAds', '8\.7\.1'/);
+assert.match(swiftPackage, /yandex-ads-sdk-ios\.git", exact: "8\.7\.1"/);
 
 assert.match(definitions, /interface BannerResult \{\s*adUnitId: string;/);
 assert.match(
