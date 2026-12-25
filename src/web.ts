@@ -18,6 +18,10 @@ export class YandexAdsWeb extends WebPlugin implements YandexAdsPlugin {
     return this.nativeOnly();
   }
 
+  async resetAds(): Promise<void> {
+    return this.nativeOnly();
+  }
+
   async setUserConsent(): Promise<void> {
     return this.nativeOnly();
   }

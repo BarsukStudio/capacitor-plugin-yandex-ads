@@ -45,6 +45,10 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func initializeOnMain(_ call: CAPPluginCall) {
+        guard !initializing else {
+            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
+            return
+        }
         call.getBool("userConsent").map(YandexAds.setUserConsent)
         call.getBool("ageRestricted").map(YandexAds.setAgeRestricted)
         call.getBool("locationTracking").map(YandexAds.setLocationTracking)
@@ -54,10 +58,6 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
         if initialized {
             call.resolve(["version": YandexAds.sdkVersion.stringValue])
-            return
-        }
-        guard !initializing else {
-            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
             return
         }
 
@@ -192,16 +192,16 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func showInterstitialOnMain(_ call: CAPPluginCall) {
+        guard interstitialShowCall == nil, rewardedShowCall == nil else {
+            call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+            return
+        }
         guard let ad = interstitialAd else {
             call.reject("Interstitial ad is not ready", "AD_NOT_READY")
             return
         }
         guard let viewController = bridge?.viewController else {
             call.reject("iOS view controller is unavailable", "VIEW_CONTROLLER_UNAVAILABLE")
-            return
-        }
-        guard interstitialShowCall == nil else {
-            call.reject("An interstitial ad is already showing", "AD_SHOW_IN_PROGRESS")
             return
         }
         interstitialShowCall = call
@@ -253,16 +253,16 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func showRewardedOnMain(_ call: CAPPluginCall) {
+        guard interstitialShowCall == nil, rewardedShowCall == nil else {
+            call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+            return
+        }
         guard let ad = rewardedAd else {
             call.reject("Rewarded ad is not ready", "AD_NOT_READY")
             return
         }
         guard let viewController = bridge?.viewController else {
             call.reject("iOS view controller is unavailable", "VIEW_CONTROLLER_UNAVAILABLE")
-            return
-        }
-        guard rewardedShowCall == nil else {
-            call.reject("A rewarded ad is already showing", "AD_SHOW_IN_PROGRESS")
             return
         }
         rewardedEarned = false

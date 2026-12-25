@@ -1,5 +1,6 @@
 package com.barsukstudio.plugins.yandexads
 
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -52,6 +53,10 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun initialize(call: PluginCall) = runOnMainThread {
+        if (initializingCall != null) {
+            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
+            return@runOnMainThread
+        }
         call.getBoolean("userConsent")?.let(YandexAds::setUserConsent)
         call.getBoolean("ageRestricted")?.let(YandexAds::setAgeRestricted)
         call.getBoolean("locationTracking")?.let(YandexAds::setLocationTracking)
@@ -59,10 +64,6 @@ class YandexAdsPlugin : Plugin() {
 
         if (initialized) {
             call.resolve(versionResult())
-            return@runOnMainThread
-        }
-        if (initializingCall != null) {
-            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
             return@runOnMainThread
         }
 
@@ -139,8 +140,10 @@ class YandexAdsPlugin : Plugin() {
             bannerWidthDp = (widthPixels / context.resources.displayMetrics.density).toInt()
         }
         val stickySize = BannerAdSize.sticky(context, bannerWidthDp)
-        // Yandex draws nothing in a wide banner this low; a narrow one is visible.
-        val bannerSize = if (stickySize.getHeight(context) < 70) {
+        // Yandex reports a load and an impression but draws nothing in the wide low strip of a
+        // landscape phone (SDK 8.6.0 and 8.8.1). 432 dp wide is drawn at a height of 56-65 dp.
+        val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val bannerSize = if (isLandscape && stickySize.getHeight(context) < 70) {
             BannerAdSize.inline(context, minOf(bannerWidthDp, 432), 60)
         } else {
             stickySize
@@ -166,9 +169,15 @@ class YandexAdsPlugin : Plugin() {
                     // Keep the view alive: the SDK owns banner refresh and recovery.
                 }
 
-                override fun onAdClicked() = notifyListeners("bannerClicked", adEvent(bannerAdUnitId))
-                override fun onImpression(impressionData: ImpressionData?) =
+                override fun onAdClicked() {
+                    if (bannerAdView !== banner) return
+                    notifyListeners("bannerClicked", adEvent(bannerAdUnitId))
+                }
+
+                override fun onImpression(impressionData: ImpressionData?) {
+                    if (bannerAdView !== banner) return
                     notifyListeners("bannerImpression", adEvent(bannerAdUnitId).put("impressionData", impressionData?.rawData))
+                }
             })
         }
         bannerAdView = banner
@@ -246,6 +255,10 @@ class YandexAdsPlugin : Plugin() {
             payload.put("requestId", requestId)
             notifyListeners(event, payload)
         }
+        if (interstitialShowCall != null || rewardedShowCall != null) {
+            call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+            return@runOnMainThread
+        }
         val ad = interstitialAd
         val currentActivity = activity
         if (ad == null) {
@@ -254,10 +267,6 @@ class YandexAdsPlugin : Plugin() {
         }
         if (currentActivity == null) {
             call.reject("Android Activity is unavailable", "ACTIVITY_UNAVAILABLE")
-            return@runOnMainThread
-        }
-        if (interstitialShowCall != null) {
-            call.reject("An interstitial ad is already showing", "AD_SHOW_IN_PROGRESS")
             return@runOnMainThread
         }
 
@@ -339,6 +348,10 @@ class YandexAdsPlugin : Plugin() {
             payload.put("requestId", requestId)
             notifyListeners(event, payload)
         }
+        if (interstitialShowCall != null || rewardedShowCall != null) {
+            call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+            return@runOnMainThread
+        }
         val ad = rewardedAd
         val currentActivity = activity
         if (ad == null) {
@@ -347,10 +360,6 @@ class YandexAdsPlugin : Plugin() {
         }
         if (currentActivity == null) {
             call.reject("Android Activity is unavailable", "ACTIVITY_UNAVAILABLE")
-            return@runOnMainThread
-        }
-        if (rewardedShowCall != null) {
-            call.reject("A rewarded ad is already showing", "AD_SHOW_IN_PROGRESS")
             return@runOnMainThread
         }
 

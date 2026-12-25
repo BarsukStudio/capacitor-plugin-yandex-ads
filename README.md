@@ -3,9 +3,9 @@
 Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.6.0 on Android and 8.7.1
 on iOS through CocoaPods and Swift Package Manager.
 
-Supported in the first release:
+Supported:
 
-- sticky banner ads;
+- sticky banner ads at the bottom of the screen, inside the safe area;
 - interstitial ads;
 - rewarded ads;
 - load/show lifecycle events;
@@ -13,14 +13,24 @@ Supported in the first release:
 
 The plugin intentionally contains no Cordova hooks, launcher activities, or `MainActivity` replacement.
 
+On a landscape Android phone the banner is requested as 432x60 dp instead of the
+full-width sticky size: Yandex draws an empty block in a wide strip that low,
+although it reports a load and an impression.
+
 Banner load errors settle the pending bridge call but keep the native view alive.
-The Yandex SDK owns refresh and recovery; do not layer JavaScript retry timers
-on top. Explicit removal still detaches listeners and destroys the view. Stale
+The Yandex SDK refreshes a banner that has loaded once; it was not seen to retry a
+first load that failed, so the app may repeat `showBanner()` with a bounded budget.
+Explicit removal detaches listeners and destroys the view. Stale
 callbacks from a removed/replaced view cannot settle the current banner request.
 Device acceptance must cover an initial failure, refresh failure and Remove Ads.
 
-On iOS, banner/interstitial/rewarded impression events include `impressionData`:
-the SDK's raw JSON string, or `null` when the SDK provides no revenue data.
+Only one fullscreen ad is shown at a time: a second `showInterstitial()` or
+`showRewarded()` rejects with `AD_SHOW_IN_PROGRESS`. Pass a `requestId` to a load or
+a show to get it back in every event of that request.
+
+Banner/interstitial/rewarded impression events include `impressionData`: the SDK's
+raw JSON string; `null` on iOS or no field on Android when the SDK provides no
+revenue data.
 The bridge does not replace missing revenue with zero or emit a second impression event.
 
 ## Requirements
@@ -83,6 +93,7 @@ The web implementation reports the plugin as unavailable. Route browser builds t
 <docgen-index>
 
 * [`initialize(...)`](#initialize)
+* [`resetAds()`](#resetads)
 * [`setUserConsent(...)`](#setuserconsent)
 * [`setAgeRestricted(...)`](#setagerestricted)
 * [`setLocationTracking(...)`](#setlocationtracking)
@@ -90,12 +101,14 @@ The web implementation reports the plugin as unavailable. Route browser builds t
 * [`removeBanner()`](#removebanner)
 * [`prepareInterstitial(...)`](#prepareinterstitial)
 * [`isInterstitialReady()`](#isinterstitialready)
-* [`showInterstitial()`](#showinterstitial)
+* [`showInterstitial(...)`](#showinterstitial)
 * [`prepareRewarded(...)`](#preparerewarded)
 * [`isRewardedReady()`](#isrewardedready)
-* [`showRewarded()`](#showrewarded)
+* [`showRewarded(...)`](#showrewarded)
 * [`addListener('rewarded', ...)`](#addlistenerrewarded-)
 * [`addListener('bannerFailedToLoad' | 'interstitialFailedToLoad' | 'interstitialFailedToShow' | 'rewardedFailedToLoad' | 'rewardedFailedToShow', ...)`](#addlistenerbannerfailedtoload--interstitialfailedtoload--interstitialfailedtoshow--rewardedfailedtoload--rewardedfailedtoshow-)
+* [`addListener('bannerLoaded', ...)`](#addlistenerbannerloaded-)
+* [`addListener('bannerImpression' | 'interstitialImpression' | 'rewardedImpression', ...)`](#addlistenerbannerimpression--interstitialimpression--rewardedimpression-)
 * [`addListener(YandexAdsEventName, ...)`](#addlisteneryandexadseventname-)
 * [`removeAllListeners()`](#removealllisteners)
 * [Interfaces](#interfaces)
@@ -117,6 +130,19 @@ initialize(options?: InitializeOptions | undefined) => Promise<InitializeResult>
 | **`options`** | <code><a href="#initializeoptions">InitializeOptions</a></code> |
 
 **Returns:** <code>Promise&lt;<a href="#initializeresult">InitializeResult</a>&gt;</code>
+
+--------------------
+
+
+### resetAds()
+
+```typescript
+resetAds() => Promise<void>
+```
+
+Drops the banner, the loaded ads and the loads in progress, e.g. before a privacy choice changes.
+A load in progress rejects with `ADS_RESET`; the call itself rejects with `AD_SHOW_IN_PROGRESS`
+while a fullscreen ad is showing. The plugin outlives a WebView reload, so call it at startup too.
 
 --------------------
 
@@ -163,12 +189,12 @@ setLocationTracking(options: BooleanValue) => Promise<void>
 ### showBanner(...)
 
 ```typescript
-showBanner(options: AdLoadOptions) => Promise<BannerResult>
+showBanner(options: BannerOptions) => Promise<BannerResult>
 ```
 
 | Param         | Type                                                    |
 | ------------- | ------------------------------------------------------- |
-| **`options`** | <code><a href="#adloadoptions">AdLoadOptions</a></code> |
+| **`options`** | <code><a href="#banneroptions">BannerOptions</a></code> |
 
 **Returns:** <code>Promise&lt;<a href="#bannerresult">BannerResult</a>&gt;</code>
 
@@ -208,11 +234,15 @@ isInterstitialReady() => Promise<AdReadyResult>
 --------------------
 
 
-### showInterstitial()
+### showInterstitial(...)
 
 ```typescript
-showInterstitial() => Promise<FullscreenAdResult>
+showInterstitial(options?: AdRequestOptions | undefined) => Promise<FullscreenAdResult>
 ```
+
+| Param         | Type                                                          |
+| ------------- | ------------------------------------------------------------- |
+| **`options`** | <code><a href="#adrequestoptions">AdRequestOptions</a></code> |
 
 **Returns:** <code>Promise&lt;<a href="#fullscreenadresult">FullscreenAdResult</a>&gt;</code>
 
@@ -243,11 +273,15 @@ isRewardedReady() => Promise<AdReadyResult>
 --------------------
 
 
-### showRewarded()
+### showRewarded(...)
 
 ```typescript
-showRewarded() => Promise<RewardedAdResult>
+showRewarded(options?: AdRequestOptions | undefined) => Promise<RewardedAdResult>
 ```
+
+| Param         | Type                                                          |
+| ------------- | ------------------------------------------------------------- |
+| **`options`** | <code><a href="#adrequestoptions">AdRequestOptions</a></code> |
 
 **Returns:** <code>Promise&lt;<a href="#rewardedadresult">RewardedAdResult</a>&gt;</code>
 
@@ -280,6 +314,38 @@ addListener(eventName: 'bannerFailedToLoad' | 'interstitialFailedToLoad' | 'inte
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **`eventName`**    | <code>'bannerFailedToLoad' \| 'interstitialFailedToLoad' \| 'interstitialFailedToShow' \| 'rewardedFailedToLoad' \| 'rewardedFailedToShow'</code> |
 | **`listenerFunc`** | <code>(event: <a href="#aderrorevent">AdErrorEvent</a>) =&gt; void</code>                                                                         |
+
+**Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
+
+--------------------
+
+
+### addListener('bannerLoaded', ...)
+
+```typescript
+addListener(eventName: 'bannerLoaded', listenerFunc: (event: BannerResult) => void) => Promise<PluginListenerHandle>
+```
+
+| Param              | Type                                                                      |
+| ------------------ | ------------------------------------------------------------------------- |
+| **`eventName`**    | <code>'bannerLoaded'</code>                                               |
+| **`listenerFunc`** | <code>(event: <a href="#bannerresult">BannerResult</a>) =&gt; void</code> |
+
+**Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
+
+--------------------
+
+
+### addListener('bannerImpression' | 'interstitialImpression' | 'rewardedImpression', ...)
+
+```typescript
+addListener(eventName: 'bannerImpression' | 'interstitialImpression' | 'rewardedImpression', listenerFunc: (event: AdImpressionEvent) => void) => Promise<PluginListenerHandle>
+```
+
+| Param              | Type                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| **`eventName`**    | <code>'bannerImpression' \| 'interstitialImpression' \| 'rewardedImpression'</code> |
+| **`listenerFunc`** | <code>(event: <a href="#adimpressionevent">AdImpressionEvent</a>) =&gt; void</code> |
 
 **Returns:** <code>Promise&lt;<a href="#pluginlistenerhandle">PluginListenerHandle</a>&gt;</code>
 
@@ -347,11 +413,19 @@ removeAllListeners() => Promise<void>
 | **`height`**   | <code>number</code> |
 
 
-#### AdLoadOptions
+#### BannerOptions
 
 | Prop           | Type                |
 | -------------- | ------------------- |
 | **`adUnitId`** | <code>string</code> |
+
+
+#### AdLoadOptions
+
+| Prop            | Type                | Description                           |
+| --------------- | ------------------- | ------------------------------------- |
+| **`adUnitId`**  | <code>string</code> |                                       |
+| **`requestId`** | <code>string</code> | Returned in every event of this load. |
 
 
 #### AdReadyResult
@@ -366,6 +440,13 @@ removeAllListeners() => Promise<void>
 | Prop            | Type                 |
 | --------------- | -------------------- |
 | **`presented`** | <code>boolean</code> |
+
+
+#### AdRequestOptions
+
+| Prop            | Type                | Description                                                                             |
+| --------------- | ------------------- | --------------------------------------------------------------------------------------- |
+| **`requestId`** | <code>string</code> | Returned in every event of this show, so a late event is not taken for a newer request. |
 
 
 #### RewardedAdResult
@@ -398,11 +479,19 @@ removeAllListeners() => Promise<void>
 | **`message`** | <code>string</code> |
 
 
+#### AdImpressionEvent
+
+| Prop                 | Type                        | Description                                                                        |
+| -------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| **`impressionData`** | <code>string \| null</code> | The SDK's raw JSON string; absent or `null` when the SDK provides no revenue data. |
+
+
 #### AdEvent
 
-| Prop           | Type                |
-| -------------- | ------------------- |
-| **`adUnitId`** | <code>string</code> |
+| Prop            | Type                | Description                                                                       |
+| --------------- | ------------------- | --------------------------------------------------------------------------------- |
+| **`adUnitId`**  | <code>string</code> |                                                                                   |
+| **`requestId`** | <code>string</code> | Interstitial and rewarded events only; an empty string when the call passed none. |
 
 
 ### Type Aliases

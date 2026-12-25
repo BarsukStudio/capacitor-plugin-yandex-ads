@@ -8,6 +8,9 @@ const androidBuild = fs.readFileSync('android/build.gradle', 'utf8');
 const podspec = fs.readFileSync('CapacitorPluginYandexAds.podspec', 'utf8');
 const swiftPackage = fs.readFileSync('Package.swift', 'utf8');
 const definitions = fs.readFileSync('src/definitions.ts', 'utf8');
+const web = fs.readFileSync('src/web.ts', 'utf8');
+const kotlin = fs.readFileSync('android/src/main/kotlin/com/barsukstudio/plugins/yandexads/YandexAdsPlugin.kt', 'utf8');
+const swift = fs.readFileSync('ios/Sources/YandexAdsPlugin/YandexAdsPlugin.swift', 'utf8');
 const readme = fs.readFileSync('README.md', 'utf8');
 
 assert.equal(packageJson.name, 'capacitor-plugin-yandex-ads');
@@ -40,6 +43,14 @@ assert.match(
   definitions,
   /eventName:[\s\S]{0,120}'bannerFailedToLoad'[\s\S]{0,240}listenerFunc: \(event: AdErrorEvent\)/,
 );
+
+// One method list for JavaScript, Android, iOS and the web stub.
+const sorted = (matches) => [...matches].map((match) => match[1]).sort();
+const methods = sorted(definitions.slice(definitions.indexOf('interface YandexAdsPlugin')).matchAll(/^  (\w+)\(/gm))
+  .filter((name) => !/Listener/.test(name));
+assert.deepEqual(sorted(kotlin.matchAll(/@PluginMethod\s+fun (\w+)\(/g)), methods);
+assert.deepEqual(sorted(swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)), methods);
+assert.deepEqual(sorted(web.matchAll(/^  async (\w+)\(/gm)), methods);
 
 assert.match(readme, /BarsukStudio\/capacitor-plugin-yandex-ads\.git/);
 assert.doesNotMatch(readme, /BarsukStudio\/cordova-plugin-yandex-ads/);

@@ -25,6 +25,16 @@
         "slug": "initialize"
       },
       {
+        "name": "resetAds",
+        "signature": "() => Promise<void>",
+        "parameters": [],
+        "returns": "Promise<void>",
+        "tags": [],
+        "docs": "Drops the banner, the loaded ads and the loads in progress, e.g. before a privacy choice changes.\nA load in progress rejects with `ADS_RESET`; the call itself rejects with `AD_SHOW_IN_PROGRESS`\nwhile a fullscreen ad is showing. The plugin outlives a WebView reload, so call it at startup too.",
+        "complexTypes": [],
+        "slug": "resetads"
+      },
+      {
         "name": "setUserConsent",
         "signature": "(options: BooleanValue) => Promise<void>",
         "parameters": [
@@ -80,12 +90,12 @@
       },
       {
         "name": "showBanner",
-        "signature": "(options: AdLoadOptions) => Promise<BannerResult>",
+        "signature": "(options: BannerOptions) => Promise<BannerResult>",
         "parameters": [
           {
             "name": "options",
             "docs": "",
-            "type": "AdLoadOptions"
+            "type": "BannerOptions"
           }
         ],
         "returns": "Promise<BannerResult>",
@@ -93,7 +103,7 @@
         "docs": "",
         "complexTypes": [
           "BannerResult",
-          "AdLoadOptions"
+          "BannerOptions"
         ],
         "slug": "showbanner"
       },
@@ -139,13 +149,20 @@
       },
       {
         "name": "showInterstitial",
-        "signature": "() => Promise<FullscreenAdResult>",
-        "parameters": [],
+        "signature": "(options?: AdRequestOptions | undefined) => Promise<FullscreenAdResult>",
+        "parameters": [
+          {
+            "name": "options",
+            "docs": "",
+            "type": "AdRequestOptions | undefined"
+          }
+        ],
         "returns": "Promise<FullscreenAdResult>",
         "tags": [],
         "docs": "",
         "complexTypes": [
-          "FullscreenAdResult"
+          "FullscreenAdResult",
+          "AdRequestOptions"
         ],
         "slug": "showinterstitial"
       },
@@ -181,13 +198,20 @@
       },
       {
         "name": "showRewarded",
-        "signature": "() => Promise<RewardedAdResult>",
-        "parameters": [],
+        "signature": "(options?: AdRequestOptions | undefined) => Promise<RewardedAdResult>",
+        "parameters": [
+          {
+            "name": "options",
+            "docs": "",
+            "type": "AdRequestOptions | undefined"
+          }
+        ],
         "returns": "Promise<RewardedAdResult>",
         "tags": [],
         "docs": "",
         "complexTypes": [
-          "RewardedAdResult"
+          "RewardedAdResult",
+          "AdRequestOptions"
         ],
         "slug": "showrewarded"
       },
@@ -238,6 +262,54 @@
           "AdErrorEvent"
         ],
         "slug": "addlistenerbannerfailedtoload--interstitialfailedtoload--interstitialfailedtoshow--rewardedfailedtoload--rewardedfailedtoshow-"
+      },
+      {
+        "name": "addListener",
+        "signature": "(eventName: 'bannerLoaded', listenerFunc: (event: BannerResult) => void) => Promise<PluginListenerHandle>",
+        "parameters": [
+          {
+            "name": "eventName",
+            "docs": "",
+            "type": "'bannerLoaded'"
+          },
+          {
+            "name": "listenerFunc",
+            "docs": "",
+            "type": "(event: BannerResult) => void"
+          }
+        ],
+        "returns": "Promise<PluginListenerHandle>",
+        "tags": [],
+        "docs": "",
+        "complexTypes": [
+          "PluginListenerHandle",
+          "BannerResult"
+        ],
+        "slug": "addlistenerbannerloaded-"
+      },
+      {
+        "name": "addListener",
+        "signature": "(eventName: 'bannerImpression' | 'interstitialImpression' | 'rewardedImpression', listenerFunc: (event: AdImpressionEvent) => void) => Promise<PluginListenerHandle>",
+        "parameters": [
+          {
+            "name": "eventName",
+            "docs": "",
+            "type": "'bannerImpression' | 'interstitialImpression' | 'rewardedImpression'"
+          },
+          {
+            "name": "listenerFunc",
+            "docs": "",
+            "type": "(event: AdImpressionEvent) => void"
+          }
+        ],
+        "returns": "Promise<PluginListenerHandle>",
+        "tags": [],
+        "docs": "",
+        "complexTypes": [
+          "PluginListenerHandle",
+          "AdImpressionEvent"
+        ],
+        "slug": "addlistenerbannerimpression--interstitialimpression--rewardedimpression-"
       },
       {
         "name": "addListener",
@@ -378,6 +450,22 @@
       ]
     },
     {
+      "name": "BannerOptions",
+      "slug": "banneroptions",
+      "docs": "",
+      "tags": [],
+      "methods": [],
+      "properties": [
+        {
+          "name": "adUnitId",
+          "tags": [],
+          "docs": "",
+          "complexTypes": [],
+          "type": "string"
+        }
+      ]
+    },
+    {
       "name": "AdLoadOptions",
       "slug": "adloadoptions",
       "docs": "",
@@ -390,6 +478,13 @@
           "docs": "",
           "complexTypes": [],
           "type": "string"
+        },
+        {
+          "name": "requestId",
+          "tags": [],
+          "docs": "Returned in every event of this load.",
+          "complexTypes": [],
+          "type": "string | undefined"
         }
       ]
     },
@@ -422,6 +517,22 @@
           "docs": "",
           "complexTypes": [],
           "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "AdRequestOptions",
+      "slug": "adrequestoptions",
+      "docs": "",
+      "tags": [],
+      "methods": [],
+      "properties": [
+        {
+          "name": "requestId",
+          "tags": [],
+          "docs": "Returned in every event of this show, so a late event is not taken for a newer request.",
+          "complexTypes": [],
+          "type": "string | undefined"
         }
       ]
     },
@@ -504,6 +615,22 @@
       ]
     },
     {
+      "name": "AdImpressionEvent",
+      "slug": "adimpressionevent",
+      "docs": "",
+      "tags": [],
+      "methods": [],
+      "properties": [
+        {
+          "name": "impressionData",
+          "tags": [],
+          "docs": "The SDK's raw JSON string; absent or `null` when the SDK provides no revenue data.",
+          "complexTypes": [],
+          "type": "string | null | undefined"
+        }
+      ]
+    },
+    {
       "name": "AdEvent",
       "slug": "adevent",
       "docs": "",
@@ -516,6 +643,13 @@
           "docs": "",
           "complexTypes": [],
           "type": "string"
+        },
+        {
+          "name": "requestId",
+          "tags": [],
+          "docs": "Interstitial and rewarded events only; an empty string when the call passed none.",
+          "complexTypes": [],
+          "type": "string | undefined"
         }
       ]
     }

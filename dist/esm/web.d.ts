@@ -3,6 +3,7 @@ import type { AdReadyResult, BannerResult, FullscreenAdResult, InitializeResult,
 export declare class YandexAdsWeb extends WebPlugin implements YandexAdsPlugin {
     private nativeOnly;
     initialize(): Promise<InitializeResult>;
+    resetAds(): Promise<void>;
     setUserConsent(): Promise<void>;
     setAgeRestricted(): Promise<void>;
     setLocationTracking(): Promise<void>;
