@@ -1,7 +1,8 @@
 # capacitor-plugin-yandex-ads
 
-Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.6.0 on Android and 8.7.1
-on iOS through CocoaPods and Swift Package Manager.
+Native Capacitor 8 plugin for Yandex Mobile Ads SDK 8.8.1 on Android and 8.7.1
+on iOS through CocoaPods and Swift Package Manager. iOS 8.8.1 is built with Xcode 27: this
+plugin compiles with Xcode 26.5, but an app does not link, so the pin waits for the newer Xcode.
 
 Supported:
 
@@ -57,6 +58,16 @@ For local development:
 ```bash
 npm install /absolute/path/to/cordova-plugin-yandex-ads
 npx cap sync
+```
+
+On Android, the SDK is published only in the Yandex repository since 8.7.0. Add it to
+`allprojects.repositories` in the app's `android/build.gradle`:
+
+```groovy
+maven {
+    url = "https://ads.maven.yandex.net/"
+    content { includeGroup "com.yandex.android" }
+}
 ```
 
 On iOS, add the current Yandex `SKAdNetworkItems` list to the app's `Info.plist`. The SDK dependency itself is installed automatically by CocoaPods or Swift Package Manager.

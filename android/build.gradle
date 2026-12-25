@@ -53,6 +53,13 @@ kotlin {
 repositories {
     google()
     mavenCentral()
+    // Since 8.7.0 the SDK is published only here. The app needs the same repository.
+    maven {
+        url = "https://ads.maven.yandex.net/"
+        content {
+            includeGroup "com.yandex.android"
+        }
+    }
 }
 
 
@@ -61,7 +68,7 @@ dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.core:core-ktx:$androidxCoreKTXVersion"
-    implementation "com.yandex.android:mobileads:8.6.0"
+    implementation "com.yandex.android:mobileads:8.8.1"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
