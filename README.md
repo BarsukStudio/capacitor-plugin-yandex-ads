@@ -14,9 +14,11 @@ Supported:
 
 The plugin intentionally contains no Cordova hooks, launcher activities, or `MainActivity` replacement.
 
-On a landscape Android phone the banner is requested as 432x60 dp instead of the
-full-width sticky size: Yandex draws an empty block in a wide strip that low,
-although it reports a load and an impression.
+In landscape, when the full-width sticky size is lower than 70 (a phone, not a
+tablet), the banner is requested at most 360 wide: Yandex draws an empty block in a
+wide strip that low, although it reports a load and an impression. On Android it is
+empty at once, on iOS usually from the first refresh on, about a minute after the
+load. An inline size is no way out: the SDK does not refresh it.
 
 Banner load errors settle the pending bridge call but keep the native view alive.
 The Yandex SDK refreshes a banner that has loaded once; it was not seen to retry a

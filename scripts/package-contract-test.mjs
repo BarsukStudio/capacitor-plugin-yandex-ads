@@ -52,6 +52,10 @@ assert.deepEqual(sorted(kotlin.matchAll(/@PluginMethod\s+fun (\w+)\(/g)), method
 assert.deepEqual(sorted(swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)), methods);
 assert.deepEqual(sorted(web.matchAll(/^  async (\w+)\(/gm)), methods);
 
+// Both platforms ask for the narrow banner on a landscape phone; the wide one is drawn blank.
+assert.match(kotlin, /isLandscape && stickySize\.getHeight\(context\) < 70\) \{\s*BannerAdSize\.sticky\(context, minOf\(bannerWidthDp, 360\)\)/);
+assert.match(swift, /isLandscape && stickySize\.size\.height < 70\s*\? BannerAdSize\.sticky\(containerWidth: min\(width, 360\)\)/);
+
 assert.match(readme, /BarsukStudio\/capacitor-plugin-yandex-ads\.git/);
 assert.doesNotMatch(readme, /BarsukStudio\/cordova-plugin-yandex-ads/);
 assert.match(readme, /userConsent: false/);

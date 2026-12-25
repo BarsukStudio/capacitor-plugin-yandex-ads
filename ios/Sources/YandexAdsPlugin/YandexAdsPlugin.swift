@@ -130,7 +130,14 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
         // rounded corners) like Android; fall back to the full view while the guide is empty.
         let safeWidth = viewController.view.safeAreaLayoutGuide.layoutFrame.width
         let width = max(safeWidth > 0 ? safeWidth : viewController.view.bounds.width, 1)
-        let bannerSize = BannerAdSize.sticky(containerWidth: width)
+        let stickySize = BannerAdSize.sticky(containerWidth: width)
+        // Yandex counts an impression but draws nothing in the wide low strip of a landscape
+        // iPhone, usually from the first refresh on (SDK 8.7.1). A narrow one is drawn. It has
+        // to stay a sticky size: the SDK does not refresh an inline one.
+        let isLandscape = viewController.view.bounds.width > viewController.view.bounds.height
+        let bannerSize = isLandscape && stickySize.size.height < 70
+            ? BannerAdSize.sticky(containerWidth: min(width, 360))
+            : stickySize
         let banner = BannerAdView(adSize: bannerSize)
         banner.delegate = self
         bannerAdView = banner

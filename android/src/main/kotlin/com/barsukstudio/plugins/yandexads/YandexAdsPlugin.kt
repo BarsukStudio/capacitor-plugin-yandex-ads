@@ -141,10 +141,11 @@ class YandexAdsPlugin : Plugin() {
         }
         val stickySize = BannerAdSize.sticky(context, bannerWidthDp)
         // Yandex reports a load and an impression but draws nothing in the wide low strip of a
-        // landscape phone (SDK 8.6.0 and 8.8.1). 432 dp wide is drawn at a height of 56-65 dp.
+        // landscape phone (SDK 8.6.0 and 8.8.1). Up to 400 dp wide it is drawn at 54 and 65 dp.
+        // It has to stay a sticky size: the SDK does not refresh an inline one.
         val isLandscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val bannerSize = if (isLandscape && stickySize.getHeight(context) < 70) {
-            BannerAdSize.inline(context, minOf(bannerWidthDp, 432), 60)
+            BannerAdSize.sticky(context, minOf(bannerWidthDp, 360))
         } else {
             stickySize
         }
