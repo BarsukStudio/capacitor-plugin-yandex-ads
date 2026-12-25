@@ -3,6 +3,8 @@ package com.barsukstudio.plugins.yandexads
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -72,6 +74,31 @@ class YandexAdsPlugin : Plugin() {
         }
     }
 
+    // A WebView reload does not destroy this native plugin.
+    @PluginMethod
+    fun resetAds(call: PluginCall) = runOnMainThread {
+        if (interstitialShowCall != null || rewardedShowCall != null) {
+            call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+            return@runOnMainThread
+        }
+        val interstitialCall = interstitialLoadCall
+        val rewardedCall = rewardedLoadCall
+        interstitialLoadCall = null
+        rewardedLoadCall = null
+        interstitialAdLoader?.cancelLoading()
+        rewardedAdLoader?.cancelLoading()
+        interstitialAdLoader = null
+        rewardedAdLoader = null
+        interstitialCall?.reject("Privacy choices are changing", "ADS_RESET")
+        rewardedCall?.reject("Privacy choices are changing", "ADS_RESET")
+        bannerLoadCall?.reject("Privacy choices are changing", "ADS_RESET")
+        bannerLoadCall = null
+        destroyBannerAd()
+        destroyInterstitialAd()
+        destroyRewardedAd()
+        call.resolve()
+    }
+
     @PluginMethod
     fun setUserConsent(call: PluginCall) = setBoolean(call, YandexAds::setUserConsent)
 
@@ -98,7 +125,26 @@ class YandexAdsPlugin : Plugin() {
         destroyBannerAd()
         bannerAdUnitId = adUnitId
         bannerLoadCall = call
-        val bannerSize = BannerAdSize.sticky(context, context.resources.configuration.screenWidthDp)
+        // Size the creative to the safe window width, including landscape cutouts/navigation.
+        val decorView = currentActivity.window.decorView
+        val contentView = currentActivity.findViewById<ViewGroup>(android.R.id.content)
+        val rootInsets = ViewCompat.getRootWindowInsets(decorView)
+        var bannerWidthDp = context.resources.configuration.screenWidthDp
+        if (rootInsets != null && decorView.width > 0) {
+            val safeInsets = rootInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val parentWidth = if (contentView.width > 0) contentView.width else decorView.width
+            val widthPixels = minOf(parentWidth, decorView.width - safeInsets.left - safeInsets.right)
+            bannerWidthDp = (widthPixels / context.resources.displayMetrics.density).toInt()
+        }
+        val stickySize = BannerAdSize.sticky(context, bannerWidthDp)
+        // Yandex draws nothing in a wide banner this low; a narrow one is visible.
+        val bannerSize = if (stickySize.getHeight(context) < 70) {
+            BannerAdSize.inline(context, minOf(bannerWidthDp, 432), 60)
+        } else {
+            stickySize
+        }
         val banner = BannerAdView(context)
         banner.apply {
             setAdSize(bannerSize)
@@ -122,7 +168,7 @@ class YandexAdsPlugin : Plugin() {
 
                 override fun onAdClicked() = notifyListeners("bannerClicked", adEvent(bannerAdUnitId))
                 override fun onImpression(impressionData: ImpressionData?) =
-                    notifyListeners("bannerImpression", adEvent(bannerAdUnitId))
+                    notifyListeners("bannerImpression", adEvent(bannerAdUnitId).put("impressionData", impressionData?.rawData))
             })
         }
         bannerAdView = banner
@@ -131,9 +177,10 @@ class YandexAdsPlugin : Plugin() {
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                Gravity.BOTTOM or Gravity.START,
             ),
         )
+        keepBannerAboveSystemBars(banner)
         banner.loadAd(AdRequest.Builder(adUnitId).build())
     }
 
@@ -147,6 +194,11 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun prepareInterstitial(call: PluginCall) = runOnMainThread {
+        val requestId = call.getString("requestId") ?: ""
+        fun notifyRequest(event: String, payload: JSObject) {
+            payload.put("requestId", requestId)
+            notifyListeners(event, payload)
+        }
         val adUnitId = requireAdUnitId(call) ?: return@runOnMainThread
         if (!requireInitialized(call)) return@runOnMainThread
         if (interstitialLoadCall != null) {
@@ -165,16 +217,18 @@ class YandexAdsPlugin : Plugin() {
         val request = AdRequest.Builder(adUnitId).build()
         interstitialAdLoader?.loadAd(request, object : InterstitialAdLoadListener {
             override fun onAdLoaded(interstitialAd: InterstitialAd) {
+                if (interstitialLoadCall !== call) return
                 this@YandexAdsPlugin.interstitialAd = interstitialAd
-                notifyListeners("interstitialLoaded", adEvent(interstitialAdUnitId))
-                interstitialLoadCall?.resolve()
+                notifyRequest("interstitialLoaded", adEvent(interstitialAdUnitId))
+                call.resolve()
                 interstitialLoadCall = null
             }
 
             override fun onAdFailedToLoad(error: AdRequestError) {
+                if (interstitialLoadCall !== call) return
                 val event = errorEvent(interstitialAdUnitId, error.code, error.description)
-                notifyListeners("interstitialFailedToLoad", event)
-                interstitialLoadCall?.reject(error.description, "INTERSTITIAL_LOAD_FAILED")
+                notifyRequest("interstitialFailedToLoad", event)
+                call.reject(error.description, "INTERSTITIAL_LOAD_FAILED")
                 interstitialLoadCall = null
             }
         })
@@ -187,6 +241,11 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun showInterstitial(call: PluginCall) = runOnMainThread {
+        val requestId = call.getString("requestId") ?: ""
+        fun notifyRequest(event: String, payload: JSObject) {
+            payload.put("requestId", requestId)
+            notifyListeners(event, payload)
+        }
         val ad = interstitialAd
         val currentActivity = activity
         if (ad == null) {
@@ -204,19 +263,21 @@ class YandexAdsPlugin : Plugin() {
 
         interstitialShowCall = call
         ad.setAdEventListener(object : InterstitialAdEventListener {
-            override fun onAdShown() = notifyListeners("interstitialShown", adEvent(interstitialAdUnitId))
-            override fun onAdClicked() = notifyListeners("interstitialClicked", adEvent(interstitialAdUnitId))
-            override fun onAdImpression(impressionData: ImpressionData?) = notifyListeners("interstitialImpression", adEvent(interstitialAdUnitId))
+            override fun onAdShown() = notifyRequest("interstitialShown", adEvent(interstitialAdUnitId))
+            override fun onAdClicked() = notifyRequest("interstitialClicked", adEvent(interstitialAdUnitId))
+            override fun onAdImpression(impressionData: ImpressionData?) = notifyRequest("interstitialImpression", adEvent(interstitialAdUnitId).put("impressionData", impressionData?.rawData))
             override fun onAdDismissed() {
-                notifyListeners("interstitialDismissed", adEvent(interstitialAdUnitId))
-                interstitialShowCall?.resolve(JSObject().put("presented", true))
+                if (interstitialShowCall !== call) return
+                notifyRequest("interstitialDismissed", adEvent(interstitialAdUnitId))
+                call.resolve(JSObject().put("presented", true))
                 interstitialShowCall = null
                 destroyInterstitialAd()
             }
 
             override fun onAdFailedToShow(adError: AdError) {
-                notifyListeners("interstitialFailedToShow", errorEvent(interstitialAdUnitId, null, adError.description))
-                interstitialShowCall?.reject(adError.description, "INTERSTITIAL_SHOW_FAILED")
+                if (interstitialShowCall !== call) return
+                notifyRequest("interstitialFailedToShow", errorEvent(interstitialAdUnitId, null, adError.description))
+                call.reject(adError.description, "INTERSTITIAL_SHOW_FAILED")
                 interstitialShowCall = null
                 destroyInterstitialAd()
             }
@@ -226,6 +287,11 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun prepareRewarded(call: PluginCall) = runOnMainThread {
+        val requestId = call.getString("requestId") ?: ""
+        fun notifyRequest(event: String, payload: JSObject) {
+            payload.put("requestId", requestId)
+            notifyListeners(event, payload)
+        }
         val adUnitId = requireAdUnitId(call) ?: return@runOnMainThread
         if (!requireInitialized(call)) return@runOnMainThread
         if (rewardedLoadCall != null) {
@@ -244,16 +310,18 @@ class YandexAdsPlugin : Plugin() {
         val request = AdRequest.Builder(adUnitId).build()
         rewardedAdLoader?.loadAd(request, object : RewardedAdLoadListener {
             override fun onAdLoaded(rewarded: RewardedAd) {
+                if (rewardedLoadCall !== call) return
                 rewardedAd = rewarded
-                notifyListeners("rewardedLoaded", adEvent(rewardedAdUnitId))
-                rewardedLoadCall?.resolve()
+                notifyRequest("rewardedLoaded", adEvent(rewardedAdUnitId))
+                call.resolve()
                 rewardedLoadCall = null
             }
 
             override fun onAdFailedToLoad(error: AdRequestError) {
+                if (rewardedLoadCall !== call) return
                 val event = errorEvent(rewardedAdUnitId, error.code, error.description)
-                notifyListeners("rewardedFailedToLoad", event)
-                rewardedLoadCall?.reject(error.description, "REWARDED_LOAD_FAILED")
+                notifyRequest("rewardedFailedToLoad", event)
+                call.reject(error.description, "REWARDED_LOAD_FAILED")
                 rewardedLoadCall = null
             }
         })
@@ -266,6 +334,11 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun showRewarded(call: PluginCall) = runOnMainThread {
+        val requestId = call.getString("requestId") ?: ""
+        fun notifyRequest(event: String, payload: JSObject) {
+            payload.put("requestId", requestId)
+            notifyListeners(event, payload)
+        }
         val ad = rewardedAd
         val currentActivity = activity
         if (ad == null) {
@@ -284,12 +357,13 @@ class YandexAdsPlugin : Plugin() {
         rewardedEarned = false
         rewardedShowCall = call
         ad.setAdEventListener(object : RewardedAdEventListener {
-            override fun onAdShown() = notifyListeners("rewardedShown", adEvent(rewardedAdUnitId))
-            override fun onAdClicked() = notifyListeners("rewardedClicked", adEvent(rewardedAdUnitId))
-            override fun onAdImpression(impressionData: ImpressionData?) = notifyListeners("rewardedImpression", adEvent(rewardedAdUnitId))
+            override fun onAdShown() = notifyRequest("rewardedShown", adEvent(rewardedAdUnitId))
+            override fun onAdClicked() = notifyRequest("rewardedClicked", adEvent(rewardedAdUnitId))
+            override fun onAdImpression(impressionData: ImpressionData?) = notifyRequest("rewardedImpression", adEvent(rewardedAdUnitId).put("impressionData", impressionData?.rawData))
             override fun onRewarded(reward: Reward) {
+                if (rewardedShowCall !== call) return
                 rewardedEarned = true
-                notifyListeners("rewarded", JSObject().apply {
+                notifyRequest("rewarded", JSObject().apply {
                     put("adUnitId", rewardedAdUnitId)
                     put("amount", reward.amount)
                     put("type", reward.type)
@@ -297,8 +371,9 @@ class YandexAdsPlugin : Plugin() {
             }
 
             override fun onAdDismissed() {
-                notifyListeners("rewardedDismissed", adEvent(rewardedAdUnitId))
-                rewardedShowCall?.resolve(JSObject().apply {
+                if (rewardedShowCall !== call) return
+                notifyRequest("rewardedDismissed", adEvent(rewardedAdUnitId))
+                call.resolve(JSObject().apply {
                     put("presented", true)
                     put("rewarded", rewardedEarned)
                 })
@@ -308,8 +383,9 @@ class YandexAdsPlugin : Plugin() {
             }
 
             override fun onAdFailedToShow(adError: AdError) {
-                notifyListeners("rewardedFailedToShow", errorEvent(rewardedAdUnitId, null, adError.description))
-                rewardedShowCall?.reject(adError.description, "REWARDED_SHOW_FAILED")
+                if (rewardedShowCall !== call) return
+                notifyRequest("rewardedFailedToShow", errorEvent(rewardedAdUnitId, null, adError.description))
+                call.reject(adError.description, "REWARDED_SHOW_FAILED")
                 rewardedShowCall = null
                 rewardedEarned = false
                 destroyRewardedAd()
@@ -379,6 +455,29 @@ class YandexAdsPlugin : Plugin() {
     private fun destroyInterstitialAd() {
         interstitialAd?.setAdEventListener(null)
         interstitialAd = null
+    }
+
+    // BarsukStudio: addContentView attaches the banner to the activity content
+    // frame, which is edge-to-edge on Android 15+ (targetSdk 35+). A bottom
+    // gravity banner then draws under the navigation bar, so mirror the bottom
+    // system bar inset as a margin. Older windows consume those insets before
+    // the content frame sees them, which keeps the margin at 0 there.
+    private fun keepBannerAboveSystemBars(banner: BannerAdView) {
+        ViewCompat.setOnApplyWindowInsetsListener(banner) { view, insets ->
+            val safeInsets = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val params = view.layoutParams as? FrameLayout.LayoutParams
+            if (params != null && (params.bottomMargin != safeInsets.bottom ||
+                params.leftMargin != safeInsets.left || params.rightMargin != safeInsets.right)) {
+                params.leftMargin = safeInsets.left
+                params.rightMargin = safeInsets.right
+                params.bottomMargin = safeInsets.bottom
+                view.layoutParams = params
+            }
+            insets
+        }
+        ViewCompat.requestApplyInsets(banner)
     }
 
     private fun destroyBannerAd() {

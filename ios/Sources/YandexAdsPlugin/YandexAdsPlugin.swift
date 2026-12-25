@@ -8,6 +8,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "YandexAdsPlugin"
     public let jsName = "YandexAds"
     public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "resetAds", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "initialize", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setUserConsent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setAgeRestricted", returnType: CAPPluginReturnPromise),
@@ -22,8 +23,8 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "showRewarded", returnType: CAPPluginReturnPromise)
     ]
 
-    private let interstitialAdLoader = InterstitialAdLoader()
-    private let rewardedAdLoader = RewardedAdLoader()
+    private var interstitialAdLoader = InterstitialAdLoader()
+    private var rewardedAdLoader = RewardedAdLoader()
     private var bannerAdView: BannerAdView?
     private var bannerLoadCall: CAPPluginCall?
     private var bannerAdUnitID = ""
@@ -36,8 +37,8 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     private var rewardedEarned = false
     private var initialized = false
     private var initializing = false
-    private var interstitialLoading = false
-    private var rewardedLoading = false
+    private var interstitialLoadCall: CAPPluginCall?
+    private var rewardedLoadCall: CAPPluginCall?
 
     @objc func initialize(_ call: CAPPluginCall) {
         runOnMain { self.initializeOnMain(call) }
@@ -66,6 +67,32 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
             self.initializing = false
             self.initialized = true
             call.resolve(["version": YandexAds.sdkVersion.stringValue])
+        }
+    }
+
+    // WebView reloads keep this plugin alive. Retire native loads before privacy changes.
+    @objc func resetAds(_ call: CAPPluginCall) {
+        runOnMain {
+            guard self.interstitialShowCall == nil, self.rewardedShowCall == nil else {
+                call.reject("An ad is already showing", "AD_SHOW_IN_PROGRESS")
+                return
+            }
+            let interstitialCall = self.interstitialLoadCall
+            let rewardedCall = self.rewardedLoadCall
+            self.interstitialLoadCall = nil
+            self.rewardedLoadCall = nil
+            self.interstitialAdLoader.cancelLoading()
+            self.rewardedAdLoader.cancelLoading()
+            self.interstitialAdLoader = InterstitialAdLoader()
+            self.rewardedAdLoader = RewardedAdLoader()
+            interstitialCall?.reject("Privacy choices are changing", "ADS_RESET")
+            rewardedCall?.reject("Privacy choices are changing", "ADS_RESET")
+            self.bannerLoadCall?.reject("Privacy choices are changing", "ADS_RESET")
+            self.bannerLoadCall = nil
+            self.destroyBannerAd()
+            self.destroyInterstitialAd()
+            self.destroyRewardedAd()
+            call.resolve()
         }
     }
 
@@ -99,7 +126,10 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
         destroyBannerAd()
         bannerAdUnitID = adUnitID
         bannerLoadCall = call
-        let width = max(viewController.view.bounds.width, 1)
+        // Fit the sticky banner between the side safe-area insets (Dynamic Island,
+        // rounded corners) like Android; fall back to the full view while the guide is empty.
+        let safeWidth = viewController.view.safeAreaLayoutGuide.layoutFrame.width
+        let width = max(safeWidth > 0 ? safeWidth : viewController.view.bounds.width, 1)
         let bannerSize = BannerAdSize.sticky(containerWidth: width)
         let banner = BannerAdView(adSize: bannerSize)
         banner.delegate = self
@@ -123,7 +153,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @MainActor private func prepareInterstitialOnMain(_ call: CAPPluginCall) {
         guard requireInitialized(call), let adUnitID = requireAdUnitID(call) else { return }
-        guard !interstitialLoading else {
+        guard interstitialLoadCall == nil else {
             call.reject("An interstitial load is already in progress", "LOAD_IN_PROGRESS")
             return
         }
@@ -134,18 +164,18 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
         destroyInterstitialAd()
         interstitialAdUnitID = adUnitID
-        interstitialLoading = true
+        interstitialLoadCall = call
         interstitialAdLoader.loadAd(with: AdRequest(adUnitID: adUnitID)) { [weak self] result in
-            guard let self else { return }
-            self.interstitialLoading = false
+            guard let self, self.interstitialLoadCall === call else { return }
+            self.interstitialLoadCall = nil
             switch result {
             case .success(let ad):
                 self.interstitialAd = ad
                 ad.delegate = self
-                self.notifyListeners("interstitialLoaded", data: self.adEvent(adUnitID))
+                self.notifyRequest("interstitialLoaded", call: call, data: self.adEvent(adUnitID))
                 call.resolve()
             case .failure(let error):
-                self.notifyListeners("interstitialFailedToLoad", data: self.errorEvent(adUnitID, error))
+                self.notifyRequest("interstitialFailedToLoad", call: call, data: self.errorEvent(adUnitID, error))
                 self.reject(call, error: error, code: "INTERSTITIAL_LOAD_FAILED")
             }
         }
@@ -184,7 +214,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @MainActor private func prepareRewardedOnMain(_ call: CAPPluginCall) {
         guard requireInitialized(call), let adUnitID = requireAdUnitID(call) else { return }
-        guard !rewardedLoading else {
+        guard rewardedLoadCall == nil else {
             call.reject("A rewarded ad load is already in progress", "LOAD_IN_PROGRESS")
             return
         }
@@ -195,18 +225,18 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
         destroyRewardedAd()
         rewardedAdUnitID = adUnitID
-        rewardedLoading = true
+        rewardedLoadCall = call
         rewardedAdLoader.loadAd(with: AdRequest(adUnitID: adUnitID)) { [weak self] result in
-            guard let self else { return }
-            self.rewardedLoading = false
+            guard let self, self.rewardedLoadCall === call else { return }
+            self.rewardedLoadCall = nil
             switch result {
             case .success(let ad):
                 self.rewardedAd = ad
                 ad.delegate = self
-                self.notifyListeners("rewardedLoaded", data: self.adEvent(adUnitID))
+                self.notifyRequest("rewardedLoaded", call: call, data: self.adEvent(adUnitID))
                 call.resolve()
             case .failure(let error):
-                self.notifyListeners("rewardedFailedToLoad", data: self.errorEvent(adUnitID, error))
+                self.notifyRequest("rewardedFailedToLoad", call: call, data: self.errorEvent(adUnitID, error))
                 self.reject(call, error: error, code: "REWARDED_LOAD_FAILED")
             }
         }
@@ -263,6 +293,12 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
             return nil
         }
         return value
+    }
+
+    @MainActor private func notifyRequest(_ event: String, call: CAPPluginCall, data: [String: Any]) {
+        var payload = data
+        payload["requestId"] = call.getString("requestId") ?? ""
+        notifyListeners(event, data: payload)
     }
 
     @MainActor private func adEvent(_ adUnitID: String) -> [String: Any] {
@@ -344,27 +380,32 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
 @MainActor extension YandexAdsPlugin: InterstitialAdDelegate {
     public func interstitialAdDidShow(_ interstitialAd: InterstitialAd) {
-        notifyListeners("interstitialShown", data: adEvent(interstitialAdUnitID))
+        guard self.interstitialAd === interstitialAd, let call = interstitialShowCall else { return }
+        notifyRequest("interstitialShown", call: call, data: adEvent(interstitialAdUnitID))
     }
 
     public func interstitialAdDidDismiss(_ interstitialAd: InterstitialAd) {
-        notifyListeners("interstitialDismissed", data: adEvent(interstitialAdUnitID))
-        interstitialShowCall?.resolve(["presented": true])
+        guard self.interstitialAd === interstitialAd, let call = interstitialShowCall else { return }
+        notifyRequest("interstitialDismissed", call: call, data: adEvent(interstitialAdUnitID))
+        call.resolve(["presented": true])
         interstitialShowCall = nil
         destroyInterstitialAd()
     }
 
     public func interstitialAdDidClick(_ interstitialAd: InterstitialAd) {
-        notifyListeners("interstitialClicked", data: adEvent(interstitialAdUnitID))
+        guard self.interstitialAd === interstitialAd, let call = interstitialShowCall else { return }
+        notifyRequest("interstitialClicked", call: call, data: adEvent(interstitialAdUnitID))
     }
 
     public func interstitialAd(_ interstitialAd: InterstitialAd, didTrackImpression impressionData: ImpressionData?) {
-        notifyListeners("interstitialImpression", data: impressionEvent(interstitialAdUnitID, impressionData))
+        guard self.interstitialAd === interstitialAd, let call = interstitialShowCall else { return }
+        notifyRequest("interstitialImpression", call: call, data: impressionEvent(interstitialAdUnitID, impressionData))
     }
 
     public func interstitialAd(_ interstitialAd: InterstitialAd, didFailToShow error: Error) {
-        notifyListeners("interstitialFailedToShow", data: errorEvent(interstitialAdUnitID, error))
-        interstitialShowCall?.reject((error as NSError).localizedDescription, "INTERSTITIAL_SHOW_FAILED", error)
+        guard self.interstitialAd === interstitialAd, let call = interstitialShowCall else { return }
+        notifyRequest("interstitialFailedToShow", call: call, data: errorEvent(interstitialAdUnitID, error))
+        call.reject((error as NSError).localizedDescription, "INTERSTITIAL_SHOW_FAILED", error)
         interstitialShowCall = nil
         destroyInterstitialAd()
     }
@@ -372,28 +413,33 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
 
 @MainActor extension YandexAdsPlugin: RewardedAdDelegate {
     public func rewardedAdDidShow(_ rewardedAd: RewardedAd) {
-        notifyListeners("rewardedShown", data: adEvent(rewardedAdUnitID))
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
+        notifyRequest("rewardedShown", call: call, data: adEvent(rewardedAdUnitID))
     }
 
     public func rewardedAdDidDismiss(_ rewardedAd: RewardedAd) {
-        notifyListeners("rewardedDismissed", data: adEvent(rewardedAdUnitID))
-        rewardedShowCall?.resolve(["presented": true, "rewarded": rewardedEarned])
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
+        notifyRequest("rewardedDismissed", call: call, data: adEvent(rewardedAdUnitID))
+        call.resolve(["presented": true, "rewarded": rewardedEarned])
         rewardedShowCall = nil
         rewardedEarned = false
         destroyRewardedAd()
     }
 
     public func rewardedAdDidClick(_ rewardedAd: RewardedAd) {
-        notifyListeners("rewardedClicked", data: adEvent(rewardedAdUnitID))
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
+        notifyRequest("rewardedClicked", call: call, data: adEvent(rewardedAdUnitID))
     }
 
     public func rewardedAd(_ rewardedAd: RewardedAd, didTrackImpression impressionData: ImpressionData?) {
-        notifyListeners("rewardedImpression", data: impressionEvent(rewardedAdUnitID, impressionData))
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
+        notifyRequest("rewardedImpression", call: call, data: impressionEvent(rewardedAdUnitID, impressionData))
     }
 
     public func rewardedAd(_ rewardedAd: RewardedAd, didReward reward: Reward) {
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
         rewardedEarned = true
-        notifyListeners("rewarded", data: [
+        notifyRequest("rewarded", call: call, data: [
             "adUnitId": rewardedAdUnitID,
             "amount": reward.amount,
             "type": reward.type
@@ -401,8 +447,9 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     public func rewardedAd(_ rewardedAd: RewardedAd, didFailToShow error: Error) {
-        notifyListeners("rewardedFailedToShow", data: errorEvent(rewardedAdUnitID, error))
-        rewardedShowCall?.reject((error as NSError).localizedDescription, "REWARDED_SHOW_FAILED", error)
+        guard self.rewardedAd === rewardedAd, let call = rewardedShowCall else { return }
+        notifyRequest("rewardedFailedToShow", call: call, data: errorEvent(rewardedAdUnitID, error))
+        call.reject((error as NSError).localizedDescription, "REWARDED_SHOW_FAILED", error)
         rewardedShowCall = nil
         rewardedEarned = false
         destroyRewardedAd()
