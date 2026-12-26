@@ -36,7 +36,7 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     private var rewardedShowCall: CAPPluginCall?
     private var rewardedEarned = false
     private var initialized = false
-    private var initializing = false
+    private var initializingCall: CAPPluginCall?
     private var interstitialLoadCall: CAPPluginCall?
     private var rewardedLoadCall: CAPPluginCall?
 
@@ -45,10 +45,6 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @MainActor private func initializeOnMain(_ call: CAPPluginCall) {
-        guard !initializing else {
-            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
-            return
-        }
         call.getBool("userConsent").map(YandexAds.setUserConsent)
         call.getBool("ageRestricted").map(YandexAds.setAgeRestricted)
         call.getBool("locationTracking").map(YandexAds.setLocationTracking)
@@ -57,17 +53,32 @@ public class YandexAdsPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         if initialized {
-            call.resolve(["version": YandexAds.sdkVersion.stringValue])
+            call.resolve(["version": YandexAds.sdkVersion.stringValue, "timedOut": false])
             return
         }
 
-        initializing = true
-        YandexAds.initializeSDK { [weak self] in
-            guard let self else { return }
-            self.initializing = false
-            self.initialized = true
-            call.resolve(["version": YandexAds.sdkVersion.stringValue])
+        let replacedCall = initializingCall
+        initializingCall = call
+        if let replacedCall {
+            // A WebView reload: the page that started the SDK is gone, the new one gets its answer.
+            replacedCall.reject("A newer initialize() call replaced this one", "INITIALIZATION_REPLACED")
+            return
         }
+        YandexAds.initializeSDK { [weak self] in
+            self?.runOnMain { self?.finishInitialization(timedOut: false) }
+        }
+        // The SDK sometimes never answers. Loads stop waiting then: it can also start itself
+        // before the first ad request.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.finishInitialization(timedOut: true)
+        }
+    }
+
+    private func finishInitialization(timedOut: Bool) {
+        guard let call = initializingCall else { return }
+        initializingCall = nil
+        initialized = true
+        call.resolve(["version": YandexAds.sdkVersion.stringValue, "timedOut": timedOut])
     }
 
     // WebView reloads keep this plugin alive. Retire native loads before privacy changes.

@@ -1,6 +1,8 @@
 package com.barsukstudio.plugins.yandexads
 
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -53,26 +55,34 @@ class YandexAdsPlugin : Plugin() {
 
     @PluginMethod
     fun initialize(call: PluginCall) = runOnMainThread {
-        if (initializingCall != null) {
-            call.reject("Yandex Ads initialization is already in progress", "INITIALIZATION_IN_PROGRESS")
-            return@runOnMainThread
-        }
         call.getBoolean("userConsent")?.let(YandexAds::setUserConsent)
         call.getBoolean("ageRestricted")?.let(YandexAds::setAgeRestricted)
         call.getBoolean("locationTracking")?.let(YandexAds::setLocationTracking)
         call.getBoolean("enableLogging")?.let(YandexAds::enableLogging)
 
         if (initialized) {
-            call.resolve(versionResult())
+            call.resolve(initializeResult(timedOut = false))
             return@runOnMainThread
         }
 
+        val replacedCall = initializingCall
         initializingCall = call
-        YandexAds.initialize(context) {
-            initialized = true
-            initializingCall?.resolve(versionResult())
-            initializingCall = null
+        if (replacedCall != null) {
+            // A WebView reload: the page that started the SDK is gone, the new one gets its answer.
+            replacedCall.reject("A newer initialize() call replaced this one", "INITIALIZATION_REPLACED")
+            return@runOnMainThread
         }
+        YandexAds.initialize(context) { runOnMainThread { finishInitialization(timedOut = false) } }
+        // The SDK sometimes never answers. Loads stop waiting then: it can also start itself
+        // before the first ad request.
+        Handler(Looper.getMainLooper()).postDelayed({ finishInitialization(timedOut = true) }, 10_000)
+    }
+
+    private fun finishInitialization(timedOut: Boolean) {
+        val call = initializingCall ?: return
+        initializingCall = null
+        initialized = true
+        call.resolve(initializeResult(timedOut))
     }
 
     // A WebView reload does not destroy this native plugin.
@@ -449,7 +459,8 @@ class YandexAdsPlugin : Plugin() {
         return value?.takeIf(String::isNotEmpty)
     }
 
-    private fun versionResult() = JSObject().put("version", YandexAds.libraryVersion)
+    private fun initializeResult(timedOut: Boolean) =
+        JSObject().put("version", YandexAds.libraryVersion).put("timedOut", timedOut)
     private fun adEvent(adUnitId: String) = JSObject().put("adUnitId", adUnitId)
     private fun bannerResult(adUnitId: String, bannerSize: BannerAdSize) = JSObject().apply {
         put("adUnitId", adUnitId)

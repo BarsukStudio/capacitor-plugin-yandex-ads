@@ -363,6 +363,13 @@
           "docs": "",
           "complexTypes": [],
           "type": "string"
+        },
+        {
+          "name": "timedOut",
+          "tags": [],
+          "docs": "Answered by the limit (10 s from the SDK start), not by the SDK; ads can be requested anyway.",
+          "complexTypes": [],
+          "type": "boolean"
         }
       ]
     },

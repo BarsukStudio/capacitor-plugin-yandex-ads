@@ -9,6 +9,8 @@ export interface InitializeOptions {
 
 export interface InitializeResult {
   version: string;
+  /** Answered by the limit (10 s from the SDK start), not by the SDK; ads can be requested anyway. */
+  timedOut: boolean;
 }
 
 export interface BooleanValue {

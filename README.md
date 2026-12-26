@@ -97,6 +97,8 @@ if (rewardedResult.rewarded) {
 }
 ```
 
+`initialize()` resolves when the SDK answers, or with `timedOut: true` 10 seconds after the SDK was started: the SDK sometimes never answers. Ads can be requested either way; whether they load after a timeout is up to the SDK. A newer `initialize()` call (a reloaded page) takes over a pending one, which is rejected with `INITIALIZATION_REPLACED`.
+
 `prepareInterstitial()` and `prepareRewarded()` resolve only after an ad has loaded. `showInterstitial()` and `showRewarded()` resolve after the fullscreen ad closes. A rewarded result is `true` only when the native Yandex SDK emitted its reward callback. Lifecycle events remain available for UI and analytics.
 
 The web implementation reports the plugin as unavailable. Route browser builds to a web ad provider before calling this API.
@@ -395,9 +397,10 @@ removeAllListeners() => Promise<void>
 
 #### InitializeResult
 
-| Prop          | Type                |
-| ------------- | ------------------- |
-| **`version`** | <code>string</code> |
+| Prop           | Type                 | Description                                                                                   |
+| -------------- | -------------------- | --------------------------------------------------------------------------------------------- |
+| **`version`**  | <code>string</code>  |                                                                                               |
+| **`timedOut`** | <code>boolean</code> | Answered by the limit (10 s from the SDK start), not by the SDK; ads can be requested anyway. |
 
 
 #### InitializeOptions

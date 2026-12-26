@@ -56,6 +56,16 @@ assert.deepEqual(sorted(web.matchAll(/^  async (\w+)\(/gm)), methods);
 assert.match(kotlin, /isLandscape && stickySize\.getHeight\(context\) < 70\) \{\s*BannerAdSize\.sticky\(context, minOf\(bannerWidthDp, 360\)\)/);
 assert.match(swift, /isLandscape && stickySize\.size\.height < 70\s*\? BannerAdSize\.sticky\(containerWidth: min\(width, 360\)\)/);
 
+// Android 15 draws the app under the navigation bar: the banner is lifted when it is attached.
+assert.match(kotlin, /\.addContentView\([\s\S]{0,300}?\)\s*keepBannerAboveSystemBars\(banner\)\s*banner\.loadAd/);
+assert.match(kotlin, /private fun keepBannerAboveSystemBars\([\s\S]{0,900}?WindowInsetsCompat\.Type\.systemBars\(\)/);
+
+// An SDK that never answers does not block ads until the app restarts.
+assert.match(kotlin, /fun finishInitialization\([\s\S]{0,160}?initialized = true\s*call\.resolve/);
+assert.match(swift, /func finishInitialization\([\s\S]{0,160}?initialized = true\s*call\.resolve/);
+assert.match(kotlin, /postDelayed\(\{ finishInitialization\(timedOut = true\) \}, 10_000\)/);
+assert.match(swift, /asyncAfter\(deadline: \.now\(\) \+ 10\) \{ \[weak self\] in\s*self\?\.finishInitialization\(timedOut: true\)/);
+
 assert.match(readme, /BarsukStudio\/capacitor-plugin-yandex-ads\.git/);
 assert.doesNotMatch(readme, /BarsukStudio\/cordova-plugin-yandex-ads/);
 assert.match(readme, /userConsent: false/);
